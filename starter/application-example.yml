@@ -1,0 +1,88 @@
+# Open Platform Starter example configuration.
+# Copy the relevant sections into your application's application.yml.
+# Never commit real secrets: every secret below is injected from an environment variable
+# (or a Secret manager / Kubernetes configtree) and has an empty fallback.
+
+spring:
+  application:
+    name: open-platform-app
+  datasource:
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/open_platform}
+    username: ${POSTGRES_USER:open_platform}
+    password: ${POSTGRES_PASSWORD:}
+  # The starter contributes spring-boot-starter-security. Provide a SecurityFilterChain in
+  # your application; otherwise Spring Boot's default security applies to HTTP endpoints.
+
+ai:
+  platform:
+    enabled: true
+
+    # ------------------------------------------------------------------ model provider
+    model:
+      enabled: true
+      provider: deepseek
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      api-key: ${DEEPSEEK_API_KEY:}
+      model: ${DEEPSEEK_MODEL:deepseek-flash}
+      connect-timeout: 10s
+      request-timeout: 90s
+      max-retries: 1
+
+    # ------------------------------------------------------------------ embedding
+    embedding:
+      enabled: true
+      # local-bge | openai-compatible
+      provider: ${EMBEDDING_PROVIDER:local-bge}
+      # local-bge needs no key and produces 512 dimensions. For openai-compatible set
+      # api-url, model and the right dimension.
+      api-url: ${EMBEDDING_API_URL:}
+      api-key: ${EMBEDDING_API_KEY:}
+      model: ${EMBEDDING_MODEL:}
+      dimension: ${EMBEDDING_DIMENSION:512}
+      connect-timeout: 10s
+      request-timeout: 60s
+
+    # ------------------------------------------------------------------ vector store
+    vector-store:
+      enabled: true
+      # pgvector | elasticsearch | none
+      type: ${VECTOR_STORE_TYPE:pgvector}
+      pgvector:
+        # Reuses spring.datasource.*. Optional schema qualification: public.ai_vector_store
+        table: ${PGVECTOR_TABLE:ai_vector_store}
+        initialize-schema: ${PGVECTOR_INITIALIZE_SCHEMA:true}
+        create-extension: ${PGVECTOR_CREATE_EXTENSION:true}
+      elasticsearch:
+        hosts: ${ES_HOSTS:localhost:9200}
+        username: ${ES_USERNAME:elastic}
+        password: ${ES_PASSWORD:}
+        index: ${ES_VECTOR_INDEX:open-platform-vectors}
+        insecure: false
+
+    # ------------------------------------------------------------------ object storage (opt-in)
+    object-storage:
+      enabled: ${OBJECT_STORAGE_ENABLED:false}
+      endpoint: ${MINIO_ENDPOINT:}
+      access-key: ${MINIO_ACCESS_KEY:}
+      secret-key: ${MINIO_SECRET_KEY:}
+      bucket: ${MINIO_BUCKET:open-platform}
+      region: ${MINIO_REGION:}
+
+    # ------------------------------------------------------------------ redis (opt-in)
+    redis:
+      enabled: ${REDIS_ENABLED:false}
+      url: ${REDIS_URL:}
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      ssl: ${REDIS_SSL:false}
+      client-name: ${REDIS_CLIENT_NAME:open-platform}
+      timeout: 3s
+      connect-timeout: 10s
+
+    # Uncomment after enabling Redis to persist AgentRunStore / checkpoints in Redis.
+    # agent-state-store:
+    #   type: redis
+    #   redis-key-prefix: ai:core:agent:

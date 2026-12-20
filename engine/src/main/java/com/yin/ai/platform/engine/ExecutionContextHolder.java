@@ -4,10 +4,10 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 
 /**
- * 虚拟线程安全的上下文持有者（Java 21 ScopedValue）。
+ * 虚拟线程安全的上下文持有者。
  * <p>
- * 使用 {@link java.lang.ScopedValue} 替代 InheritableThreadLocal，
- * 实现 structured concurrency 安全的上下文传递。
+ * 使用 {@link ThreadLocal} 做显式作用域绑定，并在退出时恢复原值。
+ * 上下文不会自动传播到线程池或新线程；异步边界必须在目标任务内重新绑定。
  * <p>
  * 用法：
  * <pre>{@code
@@ -18,7 +18,7 @@ import java.util.concurrent.Callable;
  */
 public final class ExecutionContextHolder {
 
-    private static final ScopedValue<ExecutionContext> CURRENT = ScopedValue.newInstance();
+    private static final ThreadLocal<ExecutionContext> CURRENT = new ThreadLocal<>();
 
     private ExecutionContextHolder() { }
 
@@ -34,16 +34,36 @@ public final class ExecutionContextHolder {
 
     /** 获取当前上下文或 null */
     public static Optional<ExecutionContext> getOptional() {
-        return CURRENT.isBound() ? Optional.of(CURRENT.get()) : Optional.empty();
+        return Optional.ofNullable(CURRENT.get());
     }
 
     /** 在上下文中执行任务，自动清理 */
     public static <T> T runWith(ExecutionContext ctx, Callable<T> task) throws Exception {
-        return ScopedValue.where(CURRENT, ctx).call(task);
+        ExecutionContext previous = CURRENT.get();
+        CURRENT.set(ctx);
+        try {
+            return task.call();
+        } finally {
+            restore(previous);
+        }
     }
 
     /** 在上下文中执行任务，自动清理 */
     public static void runWith(ExecutionContext ctx, Runnable task) {
-        ScopedValue.where(CURRENT, ctx).run(task);
+        ExecutionContext previous = CURRENT.get();
+        CURRENT.set(ctx);
+        try {
+            task.run();
+        } finally {
+            restore(previous);
+        }
+    }
+
+    private static void restore(ExecutionContext previous) {
+        if (previous == null) {
+            CURRENT.remove();
+        } else {
+            CURRENT.set(previous);
+        }
     }
 }

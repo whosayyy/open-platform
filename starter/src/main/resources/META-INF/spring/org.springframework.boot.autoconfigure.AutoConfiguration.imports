@@ -1,0 +1,5 @@
+com.yin.ai.platform.boot.AiPlatformRedisAutoConfiguration
+com.yin.ai.platform.boot.AiPlatformModelAutoConfiguration
+com.yin.ai.platform.boot.AiPlatformEmbeddingAutoConfiguration
+com.yin.ai.platform.boot.AiPlatformVectorStoreAutoConfiguration
+com.yin.ai.platform.boot.AiPlatformObjectStorageAutoConfiguration

@@ -20,7 +20,7 @@
 
 ### Windows cmd（推荐，最省事）
 
-仓库里带了一个批处理脚本，会自动读项目根目录 `.env`、拼好 classpath、开启 preview：
+仓库里带了一个批处理脚本，会自动读项目根目录 `.env` 并拼好 classpath：
 
 ```cmd
 :: 在项目根目录（open-platform 根）一次性准备
@@ -200,16 +200,12 @@ public record ModelRequest(
 这不是 bug，但 README 应该说明，否则新接入者会困惑于
 "为什么平台的 JSON 工具类在我这里编译不过"。
 
-## 5. preview 特性约束会传导给消费方（需知悉）
+## 5. preview 特性约束已移除（已修）
 
-平台使用 Java 21 的 `ScopedValue` / `StructuredTaskScope`，
-产物必须开启 preview 才能加载。因此**任何消费方的 JVM 也必须带 `--enable-preview`**，
-包括 surefire 的 `argLine` 和 `exec:java`。
-
-这是一个很重的约束：它把消费方锁定在 JDK 21，且每次升级 JDK 都要重新验证。
-本示例的 `pom.xml` 里为此加了两处配置。
-
-- 建议：在平台 README 的"生产使用检查清单"里明确写出这一点
+平台早期版本使用 Java 21 的 `ScopedValue` / `StructuredTaskScope`，导致消费方 JVM
+必须带 `--enable-preview`。现在这两个 API 已替换为标准 `ThreadLocal` + 显式恢复，
+以及 `CompletableFuture` + 虚拟线程实现；消费方不再需要任何 preview 参数，
+也不再被锁定在“只能由特定 JDK 21 preview 版本加载”的约束上。
 
 ## 6. OpenAI 协议的 tool_calls 回传要求，平台不会替适配器处理（已修）
 
@@ -237,4 +233,3 @@ Messages with role 'tool' must be a response to a preceding message with 'tool_c
 `ReActAgentPattern` 用 for 循环顺序执行它们并各自追加 `role=tool` 消息，
 行为正确；但适配器必须保证**每个 tool_call_id 都有对应的一条 tool 消息**，
 否则同样会触发上面第 6 条的 400。
-

@@ -101,6 +101,45 @@ class QuickStartTest {
     }
 
     @Test
+    @DisplayName("流式增量后 completion 再带全文时不会重复拼接")
+    void streamingDoesNotDuplicateContentFromCompletion() {
+        ModelClients.reset();
+        ModelClients.register(new ModelClient() {
+            @Override
+            public ModelResponse execute(ModelRequest request, ExecutionContext context) {
+                return new ModelResponse("流式输出", "stop", null, null);
+            }
+
+            @Override
+            public ModelCall submit(ModelRequest request, ExecutionContext context,
+                                    ModelEventListener listener) {
+                listener.onEvent(new ModelEvent("text", "流式", null));
+                listener.onEvent(new ModelEvent("text", "输出", null));
+                return new ModelCall() {
+                    @Override
+                    public java.util.concurrent.CompletionStage<ModelResponse> completion() {
+                        return CompletableFuture.completedFuture(
+                                new ModelResponse("流式输出", "stop", null, null));
+                    }
+
+                    @Override
+                    public boolean cancel() {
+                        return true;
+                    }
+                };
+            }
+        });
+        Agent agent = Agent.of("内容审核").prompt("测试流式输出").build();
+
+        List<String> chunks = agent.stream("输入")
+                .map(Result::text)
+                .collectList()
+                .block();
+
+        assertThat(String.join("", chunks)).isEqualTo("流式输出");
+    }
+
+    @Test
     @DisplayName("空输入返回可读错误，而不是抛平台内部异常")
     void blankInputFailsReadably() {
         Agent agent = Agent.of("内容审核")

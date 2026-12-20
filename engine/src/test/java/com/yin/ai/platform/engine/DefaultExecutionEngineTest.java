@@ -168,6 +168,61 @@ class DefaultExecutionEngineTest {
     }
 
     @Test
+    @DisplayName("并行执行时每个子任务都绑定 ExecutionContext，且不污染调用方")
+    void executeParallelBindsContextForEveryTask() {
+        DefaultExecutionEngine engine = engine();
+        ExecutionContext ctx = ctx();
+
+        List<ExecutionResult<String>> results = engine.executeParallel(
+                ctx,
+                List.of(
+                        () -> ExecutionContextHolder.getOptional()
+                                .map(ExecutionContext::traceId).orElse("missing"),
+                        () -> ExecutionContextHolder.getOptional()
+                                .map(ExecutionContext::traceId).orElse("missing")),
+                ExecutionOptions.of("parallel-ctx", Duration.ofSeconds(5)));
+
+        assertThat(results).hasSize(2);
+        assertThat(results).allMatch(ExecutionResult::success);
+        assertThat(results).extracting(ExecutionResult::data)
+                .containsExactly(ctx.traceId(), ctx.traceId());
+        assertThat(ExecutionContextHolder.getOptional()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("并行执行超时会取消慢任务并保留已完成结果")
+    void executeParallelHonoursTimeoutAndInterruptsSlowTasks() throws Exception {
+        DefaultExecutionEngine engine = engine();
+        AtomicBoolean interrupted = new AtomicBoolean(false);
+        long start = System.currentTimeMillis();
+
+        List<ExecutionResult<String>> results = engine.executeParallel(
+                ctx(),
+                List.of(
+                        () -> "fast",
+                        () -> {
+                            try {
+                                Thread.sleep(10_000);
+                            } catch (InterruptedException e) {
+                                interrupted.set(true);
+                                throw e;
+                            }
+                            return "slow";
+                        }),
+                ExecutionOptions.of("parallel-timeout", Duration.ofMillis(200)));
+
+        assertThat(System.currentTimeMillis() - start).isLessThan(5_000);
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0).success()).isTrue();
+        assertThat(results.get(0).data()).isEqualTo("fast");
+        assertThat(results.get(1).success()).isFalse();
+        for (int i = 0; i < 20 && !interrupted.get(); i++) {
+            Thread.sleep(50);
+        }
+        assertThat(interrupted).as("超时后应中断仍在运行的虚拟线程").isTrue();
+    }
+
+    @Test
     @DisplayName("带重试执行：可重试异常会重试并在成功时返回")
     void executeWithRetrySucceedsAfterRetry() {
         DefaultExecutionEngine engine = engine();

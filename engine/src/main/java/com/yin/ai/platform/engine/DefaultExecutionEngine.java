@@ -12,20 +12,19 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.StructuredTaskScope;
-import java.util.concurrent.StructuredTaskScope.Subtask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 默认执行引擎实现（Java 21 虚拟线程版）。
@@ -43,6 +42,8 @@ public class DefaultExecutionEngine implements ExecutionEngine {
     private final Executor executor;
     private final DistributedConcurrencyGuard concurrencyGuard;
     private final AtomicLong taskIdGen = new AtomicLong(0);
+
+    private record TaskResult<T>(T data, Duration duration, Throwable error) { }
 
     public DefaultExecutionEngine(Executor executor, DistributedConcurrencyGuard concurrencyGuard) {
         this.executor = executor;
@@ -132,76 +133,126 @@ public class DefaultExecutionEngine implements ExecutionEngine {
     public <T> List<ExecutionResult<T>> executeParallel(
             ExecutionContext ctx, List<Callable<T>> tasks, ExecutionOptions options) {
         long start = System.nanoTime();
+        if (tasks == null || tasks.isEmpty()) {
+            return List.of();
+        }
+        long timeoutMs = options.timeout() != null ? options.timeout().toMillis() : 60000;
 
-        record TaskResult<T>(T data, Duration duration, Throwable error) { }
+        List<CompletableFuture<TaskResult<T>>> futures = new ArrayList<>(tasks.size());
+        List<AtomicReference<Thread>> workers = new ArrayList<>(tasks.size());
+        for (Callable<T> task : tasks) {
+            AtomicReference<Thread> worker = new AtomicReference<>();
+            CompletableFuture<TaskResult<T>> future = CompletableFuture
+                    .<TaskResult<T>>supplyAsync(
+                            () -> runParallelTask(ctx, task, timeoutMs, worker),
+                            runnable -> Thread.ofVirtual()
+                                    .name("engine-parallel-" + taskIdGen.incrementAndGet())
+                                    .start(runnable))
+                    .<TaskResult<T>>handle((taskResult, failure) -> {
+                        if (failure == null) {
+                            return taskResult;
+                        }
+                        Throwable cause = failure instanceof CompletionException
+                                && failure.getCause() != null ? failure.getCause() : failure;
+                        return new TaskResult<>(null, Duration.ZERO, cause);
+                    });
+            futures.add(future);
+            workers.add(worker);
+        }
 
-        try (var scope = new StructuredTaskScope<TaskResult<T>>("engine-parallel",
-                Thread.ofVirtual().name("engine-task-", 1).factory()) {
-            @Override
-            protected void handleComplete(Subtask<? extends TaskResult<T>> subtask) {
-                // no-op: tasks handle their own errors, we collect results below
-            }
-        }) {
-            List<Subtask<TaskResult<T>>> subtasks = new ArrayList<>(tasks.size());
-            for (Callable<T> task : tasks) {
-                subtasks.add(scope.fork(() -> {
-                    injectContext(ctx);
-                    long taskStart = System.nanoTime();
-                    boolean acquired = concurrencyGuard.tryAcquire(
-                            options.timeout() != null ? options.timeout().toMillis() : 10000);
-                    if (!acquired) {
-                        return new TaskResult<>(null,
-                                Duration.ofNanos(System.nanoTime() - taskStart),
-                                new IllegalStateException("parallel task: concurrency limit reached"));
-                    }
-                    try {
-                        T result = ExecutionContextHolder.runWith(ctx, task);
-                        return new TaskResult<>(result,
-                                Duration.ofNanos(System.nanoTime() - taskStart), null);
-                    } catch (Exception e) {
-                        return new TaskResult<>(null,
-                                Duration.ofNanos(System.nanoTime() - taskStart), e);
-                    } finally {
-                        concurrencyGuard.release();
-                        clearContext();
-                    }
-                }));
-            }
-
-            try {
-                scope.joinUntil(Instant.now().plusMillis(
-                        options.timeout() != null ? options.timeout().toMillis() : 60000));
-            } catch (TimeoutException e) {
-                // scope close() will cancel remaining tasks
-            }
-
-            List<ExecutionResult<T>> results = new ArrayList<>(subtasks.size());
-            for (Subtask<TaskResult<T>> st : subtasks) {
-                if (st.state() == Subtask.State.SUCCESS) {
-                    TaskResult<T> tr = st.get();
-                    if (tr.error() != null) {
-                        results.add(ExecutionResult.fail(tr.error(), tr.duration(), 0));
-                    } else {
-                        results.add(ExecutionResult.ok(tr.data(), tr.duration(), 0));
-                    }
-                } else {
-                    results.add(ExecutionResult.fail(
-                            new TimeoutException("task cancelled or not completed"),
-                            Duration.ZERO, 0));
-                }
-            }
-            return results;
+        boolean interrupted = false;
+        try {
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // Timed out: interrupt tasks still running and report them as failures.
+            cancelParallel(futures, workers);
         } catch (InterruptedException e) {
+            cancelParallel(futures, workers);
             Thread.currentThread().interrupt();
+            interrupted = true;
+        } catch (ExecutionException e) {
+            // Individual failures are represented in the TaskResult values.
+            log.debug("[ENGINE] parallel aggregation saw an exceptional completion: {}",
+                    e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
+        }
+
+        if (interrupted) {
             Duration duration = Duration.ofNanos(System.nanoTime() - start);
             log.error("[ENGINE] op={} status=INTERRUPTED traceId={}",
                     options.operationName(), ctx.traceId());
-            return List.of(ExecutionResult.fail(e, duration, 0));
-        } catch (Exception e) {
-            Duration duration = Duration.ofNanos(System.nanoTime() - start);
-            log.error("[ENGINE] op={} status=PARALLEL_FAIL traceId={}",
-                    options.operationName(), ctx.traceId(), e);
-            return List.of(ExecutionResult.fail(e, duration, 0));
+            return List.of(ExecutionResult.fail(
+                    new InterruptedException("parallel execution interrupted"), duration, 0));
+        }
+
+        List<ExecutionResult<T>> results = new ArrayList<>(futures.size());
+        for (CompletableFuture<TaskResult<T>> future : futures) {
+            try {
+                if (future.isCancelled()) {
+                    throw new CancellationException("parallel task cancelled");
+                }
+                TaskResult<T> tr = future.isDone() ? future.join() : null;
+                if (tr == null) {
+                    results.add(ExecutionResult.fail(
+                            new TimeoutException("task cancelled or not completed"),
+                            Duration.ZERO, 0));
+                } else if (tr.error() != null) {
+                    results.add(ExecutionResult.fail(tr.error(), tr.duration(), 0));
+                } else {
+                    results.add(ExecutionResult.ok(tr.data(), tr.duration(), 0));
+                }
+            } catch (CancellationException e) {
+                results.add(ExecutionResult.fail(
+                        new TimeoutException("task cancelled or not completed"),
+                        Duration.ZERO, 0));
+            } catch (RuntimeException e) {
+                results.add(ExecutionResult.fail(e, Duration.ZERO, 0));
+            }
+        }
+        return results;
+    }
+
+    private <T> TaskResult<T> runParallelTask(ExecutionContext ctx, Callable<T> task,
+                                              long timeoutMs, AtomicReference<Thread> worker) {
+        worker.set(Thread.currentThread());
+        injectContext(ctx);
+        long taskStart = System.nanoTime();
+        boolean acquired = false;
+        try {
+            acquired = concurrencyGuard.tryAcquire(timeoutMs);
+            if (!acquired) {
+                return new TaskResult<>(null,
+                        Duration.ofNanos(System.nanoTime() - taskStart),
+                        new IllegalStateException("parallel task: concurrency limit reached"));
+            }
+            try {
+                T result = ExecutionContextHolder.runWith(ctx, task);
+                return new TaskResult<>(result,
+                        Duration.ofNanos(System.nanoTime() - taskStart), null);
+            } catch (Throwable e) {
+                return new TaskResult<>(null,
+                        Duration.ofNanos(System.nanoTime() - taskStart), e);
+            }
+        } catch (Throwable e) {
+            return new TaskResult<>(null,
+                    Duration.ofNanos(System.nanoTime() - taskStart), e);
+        } finally {
+            if (acquired) {
+                concurrencyGuard.release();
+            }
+            clearContext();
+        }
+    }
+
+    private static void cancelParallel(
+            List<? extends CompletableFuture<?>> futures,
+            List<AtomicReference<Thread>> workers) {
+        for (int i = 0; i < futures.size(); i++) {
+            futures.get(i).cancel(true);
+            Thread worker = i < workers.size() ? workers.get(i).get() : null;
+            if (worker != null && worker != Thread.currentThread()) {
+                worker.interrupt();
+            }
         }
     }
 

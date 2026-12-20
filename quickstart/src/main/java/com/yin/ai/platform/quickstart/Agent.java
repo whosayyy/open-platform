@@ -20,6 +20,7 @@ import reactor.core.publisher.FluxSink;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 产品门面 —— 业务开发者唯一需要认识的类型。
@@ -88,12 +89,14 @@ public final class Agent {
         ModelClient client = resolveModelClient();
         return Flux.create(sink -> {
             try {
+                AtomicBoolean emittedDelta = new AtomicBoolean(false);
                 ModelRequest request = new ModelRequest(
                         messages(input), options(), java.util.List.of(),
                         java.util.Map.of("agentName", name));
                 ModelEventListener listener = event -> {
                     String delta = event.delta();
                     if (delta != null && !delta.isEmpty()) {
+                        emittedDelta.set(true);
                         sink.next(Result.chunk(delta));
                     }
                 };
@@ -105,9 +108,11 @@ public final class Agent {
                 call.completion().whenComplete((response, error) -> {
                     if (error != null) {
                         sink.next(Result.failure(error));
-                    } else if (response != null && !response.content().isEmpty()
+                    } else if (response != null && !emittedDelta.get()
+                            && !response.content().isEmpty()
                             && !sink.isCancelled()) {
-                        // 部分实现只在 completion 里给出完整文本，补齐为最后一个增量
+                        // 部分实现只在 completion 里给出完整文本，补齐为唯一增量。
+                        // 已经流式推送过增量的实现不得再次追加完整文本，否则内容会重复。
                         sink.next(Result.chunk(response.content()));
                     }
                     sink.complete();

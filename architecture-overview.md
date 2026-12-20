@@ -604,7 +604,7 @@ ExecutionOptions {
 }
 
 ExecutionContextHolder:
-  使用 ScopedValue 跨線程傳播 ExecutionContext
+使用 ThreadLocal + 显式作用域绑定传播 ExecutionContext
   確保 Filter Chain 中的 RetryFilter 等可獲取 traceId
 ```
 
@@ -892,7 +892,7 @@ DocumentIngestor (索引)
                     │  ┌───────────────────────▼─────────────────────────┐ │
                     │  │              Execution Engine                    │ │
                     │  │  async/parallel/timeout/retry/stream             │ │
-                    │  │  ExecutionContextHolder (ScopedValue)            │ │
+│  │  ExecutionContextHolder (ThreadLocal)            │ │
                     │  └───────────────────────┬─────────────────────────┘ │
                     │                          │                          │
                     │  ┌──────────┬────────────┼────────────┬───────────┐ │

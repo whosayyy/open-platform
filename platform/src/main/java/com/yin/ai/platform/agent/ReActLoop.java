@@ -324,7 +324,7 @@ public class ReActLoop {
      * 流式执行 ReAct Loop — 每个状态转换通过 Flux 实时推送。
      * <p>
      * 通过 ExecutionContextHolder 绑定执行上下文，确保 Gateway Filter Chain
-     * 中的 RetryFilter（需要 ScopedValue 获取 traceId）能够正确工作。
+     * 中的 RetryFilter（需要从 ExecutionContextHolder 获取 traceId）能够正确工作。
      * <p>
      * 实时发射：通过 progressCallback 将执行过程中的事件实时推送到 FluxSink，
      * SSE 订阅者在 Agent 执行过程中即可收到 thinking/tool_call/step 事件。

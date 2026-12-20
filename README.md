@@ -375,35 +375,71 @@ tools.register(tool);
 
 ## Spring Boot 集成
 
-### 依赖方式
+### 依赖方式（BOM + Starter）
 
-本平台把 Spring 集成（自动配置 + 适配器）打包在同一 artifact 内，Spring Boot 应用直接引入即可：
+Spring Boot 应用引入 `open-platform-starter` 即可；它聚合 platform / quickstart / adapter / server 与常用运行依赖，
+并自动配置 Core `ModelClient`、Embedding、向量库、MinIO 和 Redis。使用 `open-platform-bom` 统一管理版本：
 
 ~~~xml
-<dependency>
-    <groupId>com.yin</groupId>
-    <artifactId>open-platform</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
-</dependency>
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>com.yin</groupId>
+            <artifactId>open-platform-bom</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>com.yin</groupId>
+        <artifactId>open-platform-starter</artifactId>
+    </dependency>
+</dependencies>
 ~~~
 
-平台自身把 Spring、模型、Redis、缓存、RAG、PDF、Office、OpenTelemetry 等依赖标记为 optional，
-因此**调用方需要按实际使用的适配器显式引入对应依赖**（例如 Spring Web、Redisson、LangChain4j）。
-应用侧仍然负责提供模型凭证、数据库、对象存储和安全配置。
+纯 Java 消费方使用 `com.yin:open-platform`（需要 `Agent.of(...)` 门面时再加 `open-platform-quickstart`）。
+Starter 的完整配置表和使用说明见 [starter/README.md](starter/README.md)，配置样例见
+[starter/application-example.yml](starter/application-example.yml)。
 
-### 自动配置
+### 连接属性与密钥
 
-平台在 src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports 中声明自动配置入口。Spring 应用可以：
+连接属性统一在 `ai.platform.*` 下，默认模型供应商为 DeepSeek（OpenAI-compatible 协议），默认 Embedding 为本地
+BGE-small-zh，默认向量库为 pgvector（复用 `spring.datasource.*`），MinIO 与 Redis 默认关闭：
 
-1. 引入本平台依赖。
-2. 配置 Spring AI、Redis、数据库、RAG 和可观测性资源。
-3. 使用 ConditionalOnMissingBean 覆盖默认实现。
+~~~yaml
+spring:
+  datasource:
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/open_platform}
+    username: ${POSTGRES_USER:open_platform}
+    password: ${POSTGRES_PASSWORD:}
+ai:
+  platform:
+    model:
+      enabled: true
+      provider: deepseek
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      api-key: ${DEEPSEEK_API_KEY:}
+      model: ${DEEPSEEK_MODEL:deepseek-flash}
+    embedding:
+      provider: local-bge              # local-bge | openai-compatible
+    vector-store:
+      type: pgvector                   # pgvector | elasticsearch | none
+    object-storage:
+      enabled: false
+    redis:
+      enabled: false
+~~~
 
-> 历史上宿主工程曾额外拆出一个 pom 类型的 dependency-only starter 做依赖聚合。
-> 独立发布后这层聚合不再必要：需要哪些 Spring 依赖由应用自己声明更清晰。
-4. 通过 adapter 包把业务服务的模型、Memory、RAG 和审计实现接入平台。
+密钥字段（`model.api-key`、`embedding.api-key`、`object-storage.access-key/secret-key`、`redis.password` 等）
+没有默认值，请通过 `${ENV_VAR:}`、Spring Boot relaxed binding 的环境变量（如 `AI_PLATFORM_MODEL_API_KEY`）
+或 Kubernetes Secret / configtree 注入，**不要提交真实密钥**。所有连接 Bean 都使用
+`@ConditionalOnMissingBean`，应用可自行覆盖。
 
-Agent 运行状态默认使用内存实现，不改变本地开发体验。生产环境已有 RedissonClient 时，可以显式切换到 Redis Adapter：
+Agent 运行状态默认使用内存实现，不改变本地开发体验。启用 Redis 后，可以显式切换到 Redis Adapter：
 
 ~~~yaml
 ai:
@@ -414,6 +450,17 @@ ai:
 ~~~
 
 该开关会同时装配 RedisAgentRunStore 和 RedisAgentCheckpointStore；应用自行提供同类型 Bean 时，自动配置会退让。
+
+Starter 的自动配置聚焦 Core Runtime 与连接层；历史 Gateway 过滤器链、`UnifiedAgentRuntime` / legacy 兼容层
+未自动全量装配。Starter 带入 `spring-boot-starter-jdbc` 与 PostgreSQL 驱动（pgvector 需要主数据源），
+并带入 Spring Security；应用需要提供自己的 `SecurityFilterChain`，不接数据库时可排除
+`DataSourceAutoConfiguration`。
+
+### 不再需要 Java preview 参数
+
+平台已把 `ScopedValue` / `StructuredTaskScope` 替换为标准 `ThreadLocal`（显式恢复）与
+`CompletableFuture` + 虚拟线程实现。消费方无需添加 `--enable-preview`，也无需锁定到某个 preview 版 JDK；
+仍要求 **Java 21+**。执行引擎的上下文绑定、并行取消与异常行为有对应测试覆盖。
 
 ### Spring 与 Core 的边界
 
@@ -717,12 +764,14 @@ core
 | Quickstart | `com.yin:open-platform-quickstart` | 业务门面 `Agent` / `Result` / `ModelClients` | 3 | 8 |
 | Platform | **`com.yin:open-platform`** | Agent 编排、Memory、RAG、Prompt、Runtime、Knowledge | 380 | 737 |
 | **Adapter** | `com.yin:open-platform-adapter` | Redis 任务/上下文/记忆存储、Elasticsearch 记忆检索、LangChain4j Embedding、SSE/HTTP 传输、组合根（`adapter.wiring`）、deprecated 兼容壳 | 41 | 100 |
+| BOM | `com.yin:open-platform-bom` | 统一管理平台模块及 Spring Boot / Spring AI 等版本 | — | — |
+| **Starter** | **`com.yin:open-platform-starter`** | Spring Boot 唯一入口：聚合依赖并自动配置模型、Embedding、向量库、MinIO、Redis | — | — |
 | Legacy | `com.yin:open-platform-legacy` | V1 → V2 迁移桥 | 2 | — |
 | Server | `com.yin:open-platform-server` | Spring Boot 自动配置入口（`AutoConfiguration.imports`） | 10 | 21 |
 | | | **合计** | **927** | **1319** |
 
-> 依赖 `com.yin:open-platform` 会传递带入上述全部下层模块；Spring Boot 应用请直接依赖
-> `open-platform-server`（它把 adapter 的装配也带进来）。
+> 依赖 `com.yin:open-platform` 会传递带入上述全部下层模块；Spring Boot 应用请使用 **BOM + `open-platform-starter`**。
+> `open-platform-server` 仍是自动配置实现模块，通常不单独直接依赖。
 >
 > `platform` 仍是 6 个包的强连通块（agent ↔ memory ↔ prompt ↔ rag ↔ runtime ↔ knowledge），
 > 继续拆分需要先解这些环。
@@ -730,25 +779,35 @@ core
 **作为消费者该引入哪个：**
 
 ~~~xml
-<!-- 普通 Java / 需要门面 -->
-<dependency>
-    <groupId>com.yin</groupId>
-    <artifactId>open-platform</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
-</dependency>
-<dependency>
-    <groupId>com.yin</groupId>
-    <artifactId>open-platform-quickstart</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
-</dependency>
+<!-- 普通 Java / 需要门面：BOM + open-platform (+ quickstart) -->
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>com.yin</groupId>
+            <artifactId>open-platform-bom</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+<dependencies>
+    <dependency>
+        <groupId>com.yin</groupId>
+        <artifactId>open-platform</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>com.yin</groupId>
+        <artifactId>open-platform-quickstart</artifactId>
+    </dependency>
+</dependencies>
 ~~~
 
 ~~~xml
-<!-- Spring Boot 应用：自动配置会传入 core / platform / quickstart -->
+<!-- Spring Boot 应用：上面的 dependencyManagement 保持不变，依赖只引一个 starter -->
 <dependency>
     <groupId>com.yin</groupId>
-    <artifactId>open-platform-server</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <artifactId>open-platform-starter</artifactId>
 </dependency>
 ~~~
 
@@ -760,6 +819,8 @@ open-platform/
 ├── README.md
 ├── architecture-overview.md
 ├── config/checkstyle/          # 可选 lint 配置（-Plint）
+├── bom/                        # open-platform-bom：消费方统一版本管理
+├── starter/                    # open-platform-starter：Spring Boot 唯一入口与连接自动配置
 ├── examples/
 │   ├── pure-java/              # 无 Spring 的最小用法
 │   └── code-qa/                # 真实消费者：代码库问答助手（含 CLI 与测试）
@@ -891,7 +952,7 @@ git diff --check
 | `LoginUser` | `com.yin.domain` | 登录用户，实现 Spring Security `UserDetails` |
 | `User` | `com.yin.domain` | 通用用户模型；**已移除 MyBatis-Plus `@TableName`**，平台不再依赖 ORM |
 | `GetLoginUserUtil` | `com.yin.security.util` | 从 SecurityContext 读取当前用户 |
-| `UserContext` | `com.yin.security.util` | 基于 `ScopedValue` 的用户上下文 |
+| `UserContext` | `com.yin.security.util` | 基于 `ThreadLocal`（显式作用域）的用户上下文 |
 | `InternalApiSignUtils` | `com.yin.security.util` | 内部 API 的 HMAC-SHA256 签名 |
 | `InternalApiFilter` | `com.yin.security.filter` | `/internal/**` 签名校验过滤器 |
 

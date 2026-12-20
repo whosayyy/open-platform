@@ -28,7 +28,7 @@ public final class GetLoginUserUtil {
     /**
      * 获取当前用户 ID。
      * <p>
-     * SecurityContext 缺失时降级到 {@link UserContext}（ScopedValue）方式。
+     * SecurityContext 缺失时降级到 {@link UserContext}（线程级用户上下文）方式。
      */
     public static Long getUserId() {
         LoginUser loginUser = getLoginUser();

@@ -314,30 +314,47 @@ performs a single model call and does not consume `toolCalls`.
 
 ## Spring Boot integration
 
-### Dependency
+### Dependency (BOM + Starter)
+
+Spring Boot applications should import `open-platform-bom` and depend on
+`open-platform-starter`; it aggregates the platform modules and common runtime dependencies,
+and auto-configures the Core model client, EmbeddingModel, EmbeddingStore, MinIO and Redis.
+See [starter/README.md](starter/README.md) for the full configuration reference.
 
 ```xml
-<dependency>
-    <groupId>com.yin</groupId>
-    <artifactId>open-platform-server</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
-</dependency>
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>com.yin</groupId>
+            <artifactId>open-platform-bom</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>com.yin</groupId>
+        <artifactId>open-platform-starter</artifactId>
+    </dependency>
+</dependencies>
 ```
 
-`open-platform-server` transitively brings in `open-platform` (the implementation) plus
-`open-platform-core` and `open-platform-quickstart`. The platform marks its third-party
-dependencies `optional`, so **the application must declare what it actually uses**
-(Spring Web, Redisson, LangChain4j, etc.).
+Pure Java consumers use `open-platform` (+ `open-platform-quickstart` for the `Agent` facade)
+with the same BOM.
 
 ### Auto-configuration
 
-Auto-configuration entries are declared in
-`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` inside the
-`server` module. A Spring application can:
+Connection settings live under `ai.platform.*`: model provider, embedding, vector store,
+object storage and Redis. Secrets have no defaults and should be injected from environment
+variables or a Secret manager. Every auto-configured bean backs off when the application
+provides its own bean.
 
-1. Add the `open-platform-server` dependency.
-2. Configure Spring AI, Redis, database, RAG and observability resources.
-3. Override any default implementation with `@ConditionalOnMissingBean`.
+Java 21 is required, but `--enable-preview` is no longer needed: the platform removed its
+`ScopedValue` / `StructuredTaskScope` usage in favour of scoped `ThreadLocal` and
+`CompletableFuture` + virtual threads.
 
 ### Boundary between Spring and Core
 
@@ -478,12 +495,14 @@ Dependency notes:
 | Quickstart | `com.yin:open-platform-quickstart` | Business facade: `Agent` / `Result` / `ModelClients` | 3 | 8 |
 | Platform | **`com.yin:open-platform`** | Agent orchestration, memory, RAG, prompt, runtime, knowledge | 380 | 737 |
 | **Adapter** | `com.yin:open-platform-adapter` | Redis task/context/memory stores, Elasticsearch memory search, LangChain4j embedding, SSE/HTTP transport, composition root (`adapter.wiring`), deprecated compatibility shells | 41 | 100 |
+| BOM | `com.yin:open-platform-bom` | Central dependency management for platform modules and baseline BOMs | — | — |
+| **Starter** | **`com.yin:open-platform-starter`** | Spring Boot single entry: dependency aggregation + auto-configuration for model, embedding, vector store, MinIO and Redis | — | — |
 | Legacy | `com.yin:open-platform-legacy` | V1 → V2 migration bridge | 2 | — |
 | Server | `com.yin:open-platform-server` | Spring Boot auto-configuration entry | 10 | 21 |
 | | | **Total** | **927** | **1319** |
 
 > Depending on `com.yin:open-platform` transitively brings in every module below it; Spring Boot
-> applications should depend on `open-platform-server`, which also brings the adapter wiring.
+> applications should use `open-platform-bom` + `open-platform-starter`.
 >
 > `platform` is still a 6-package strongly connected block (agent ↔ memory ↔ prompt ↔ rag ↔
 > runtime ↔ knowledge); further splitting requires breaking those cycles first.
@@ -505,10 +524,10 @@ Dependency notes:
 ```
 
 ```xml
-<!-- Spring Boot applications: pulls in core / platform / quickstart -->
+<!-- Spring Boot applications: single starter entry (use with open-platform-bom) -->
 <dependency>
     <groupId>com.yin</groupId>
-    <artifactId>open-platform-server</artifactId>
+    <artifactId>open-platform-starter</artifactId>
     <version>0.0.1-SNAPSHOT</version>
 </dependency>
 ```
@@ -653,7 +672,7 @@ following six types are now vendored into this repository:
 | `LoginUser` | `com.yin.domain` | logged-in user, implements Spring Security `UserDetails` |
 | `User` | `com.yin.domain` | generic user model; **MyBatis-Plus `@TableName` removed**, the platform has no ORM dependency |
 | `GetLoginUserUtil` | `com.yin.security.util` | reads the current user from the security context |
-| `UserContext` | `com.yin.security.util` | `ScopedValue`-based user context |
+| `UserContext` | `com.yin.security.util` | `ThreadLocal`-based user context with explicit scoping |
 | `InternalApiSignUtils` | `com.yin.security.util` | HMAC-SHA256 signing for internal APIs |
 | `InternalApiFilter` | `com.yin.security.filter` | signature verification for `/internal/**` |
 

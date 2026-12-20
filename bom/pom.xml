@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.yin</groupId>
+        <artifactId>open-platform-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <!--
+        Consumer-facing BOM.
+
+        This module deliberately has no plugins or dependencies of its own. Its effective
+        dependencyManagement is inherited from open-platform-parent and therefore contains
+        every platform module plus the third-party BOMs/versions the platform was built with.
+
+        Usage:
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.yin</groupId>
+                  <artifactId>open-platform-bom</artifactId>
+                  <version>...</version>
+                  <type>pom</type>
+                  <scope>import</scope>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+    -->
+    <artifactId>open-platform-bom</artifactId>
+    <packaging>pom</packaging>
+    <name>Open Platform :: BOM</name>
+    <description>
+        Bill of Materials for Open Platform consumers. Imports the platform's managed
+        module, Spring Boot, Spring Cloud, Spring AI, LangChain4j and infrastructure versions.
+    </description>
+</project>

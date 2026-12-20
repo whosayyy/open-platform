@@ -43,6 +43,6 @@ if exist "examples\code-qa\target\cp.txt" set /p DEPS=<"examples\code-qa\target\
 
 echo 模型模式: %CODE_QA_MODE%
 echo.
-java --enable-preview -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 ^
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 ^
      -cp "%JAR%;%PLATFORM_JAR%;%DEPS%" com.yin.examples.codeqa.CodeQaCli %*
 exit /b %ERRORLEVEL%

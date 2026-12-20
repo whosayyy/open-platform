@@ -39,6 +39,8 @@
         <module>function</module>
         <module>observe</module>
         <module>quickstart</module>
+        <module>bom</module>
+        <module>starter</module>
         <module>platform</module>
         <module>adapter</module>
         <module>legacy</module>
@@ -72,6 +74,7 @@
         <!-- 未由任一 BOM 管理的依赖 -->
         <lombok.version>1.18.36</lombok.version>
         <redisson.version>3.52.0</redisson.version>
+        <minio.version>8.5.10</minio.version>
 
         <!-- 传递依赖版本锁定（继承自宿主工程，保证依赖解析一致） -->
         <hutool.version>5.8.25</hutool.version>
@@ -201,6 +204,17 @@
             </dependency>
             <dependency>
                 <groupId>com.yin</groupId>
+                <artifactId>open-platform-bom</artifactId>
+                <version>${project.version}</version>
+                <type>pom</type>
+            </dependency>
+            <dependency>
+                <groupId>com.yin</groupId>
+                <artifactId>open-platform-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.yin</groupId>
                 <artifactId>open-platform</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -227,6 +241,16 @@
                 <groupId>org.redisson</groupId>
                 <artifactId>redisson-spring-boot-starter</artifactId>
                 <version>${redisson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.redisson</groupId>
+                <artifactId>redisson</artifactId>
+                <version>${redisson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.minio</groupId>
+                <artifactId>minio</artifactId>
+                <version>${minio.version}</version>
             </dependency>
             <dependency>
                 <groupId>cn.hutool</groupId>
@@ -316,10 +340,6 @@
                         <target>${java.version}</target>
                         <encoding>UTF-8</encoding>
                         <parameters>true</parameters>
-                        <!-- 平台使用 Java 21 preview API（ScopedValue / StructuredTaskScope） -->
-                        <compilerArgs>
-                            <arg>--enable-preview</arg>
-                        </compilerArgs>
                         <annotationProcessorPaths>
                             <path>
                                 <groupId>org.projectlombok</groupId>
@@ -334,7 +354,7 @@
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.2.5</version>
                     <configuration>
-                        <argLine>@{jacocoArgLine} --enable-preview ${surefire.jvm.memory}</argLine>
+                        <argLine>@{jacocoArgLine} ${surefire.jvm.memory}</argLine>
                     </configuration>
                 </plugin>
                 <plugin>

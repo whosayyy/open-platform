@@ -70,17 +70,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
-                <configuration>
-                    <argLine>--enable-preview</argLine>
-                </configuration>
             </plugin>
             <!--
-                平台产物使用了 Java 21 preview API（ScopedValue / StructuredTaskScope），
-                因此加载它的 JVM 必须开启 preview，否则会 UnsupportedClassVersionError。
-
                 注意：这里必须用 exec:exec（另起子进程）而不是 exec:java（在 Maven 进程内运行），
-                因为 exec:java 的 <arguments> 是「程序参数」而非 JVM 参数——把预览开关
-                写在那里会被当成问题文本传给 CLI。
+                因为 exec:java 的 <arguments> 是「程序参数」而非 JVM 参数。
             -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -95,7 +88,6 @@
                             <executable>java</executable>
                             <classpathScope>runtime</classpathScope>
                             <arguments>
-                                <argument>--enable-preview</argument>
                                 <argument>-Dstdout.encoding=UTF-8</argument>
                                 <argument>-Dstderr.encoding=UTF-8</argument>
                                 <argument>-classpath</argument>
