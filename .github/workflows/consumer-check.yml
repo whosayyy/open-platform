@@ -1,0 +1,128 @@
+name: Consumer Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Published version to verify'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Build a minimal consumer from a clean local Maven repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          WORK="${RUNNER_TEMP}/consumer-check"
+          M2="${RUNNER_TEMP}/clean-m2"
+          rm -rf "$WORK" "$M2"
+          mkdir -p "$WORK/src/main/java/com/yin/consumer"
+          cat > "$WORK/pom.xml" <<'POM'
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.yin.consumer</groupId>
+              <artifactId>published-artifact-check</artifactId>
+              <version>1.0.0</version>
+              <properties>
+                  <maven.compiler.release>21</maven.compiler.release>
+                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              </properties>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.yin</groupId>
+                          <artifactId>open-platform-bom</artifactId>
+                          <version>__VERSION__</version>
+                          <type>pom</type>
+                          <scope>import</scope>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>com.yin</groupId>
+                      <artifactId>open-platform</artifactId>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.yin</groupId>
+                      <artifactId>open-platform-quickstart</artifactId>
+                  </dependency>
+              </dependencies>
+              <repositories>
+                  <repository>
+                      <id>github</id>
+                      <url>https://maven.pkg.github.com/whosayyy/open-platform</url>
+                  </repository>
+              </repositories>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.codehaus.mojo</groupId>
+                          <artifactId>exec-maven-plugin</artifactId>
+                          <version>3.5.0</version>
+                          <configuration>
+                              <mainClass>com.yin.consumer.MinimalConsumer</mainClass>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          POM
+          sed -i "s/__VERSION__/$VERSION/g" "$WORK/pom.xml"
+          cat > "$WORK/src/main/java/com/yin/consumer/MinimalConsumer.java" <<'JAVA'
+          package com.yin.consumer;
+
+          import com.yin.ai.platform.core.context.ExecutionContext;
+          import com.yin.ai.platform.core.model.ModelCall;
+          import com.yin.ai.platform.core.model.ModelClient;
+          import com.yin.ai.platform.core.model.ModelEventListener;
+          import com.yin.ai.platform.core.model.ModelRequest;
+          import com.yin.ai.platform.core.model.ModelResponse;
+          import com.yin.ai.platform.quickstart.Agent;
+          import com.yin.ai.platform.quickstart.Result;
+
+          public final class MinimalConsumer {
+              public static void main(String[] args) {
+                  ModelClient stub = new ModelClient() {
+                      @Override
+                      public ModelResponse execute(ModelRequest request, ExecutionContext context) {
+                          return new ModelResponse("PUBLISHED_ARTIFACT_OK", "stop", null, null);
+                      }
+
+                      @Override
+                      public ModelCall submit(ModelRequest request, ExecutionContext context,
+                                              ModelEventListener listener) {
+                          return null;
+                      }
+                  };
+                  Agent agent = Agent.of("consumer-check").prompt("verify").model(stub).build();
+                  Result result = agent.run("hello");
+                  if (!result.ok() || !"PUBLISHED_ARTIFACT_OK".equals(result.text())) {
+                      throw new IllegalStateException("Consumer check failed: " + result);
+                  }
+                  System.out.println("CONSUMER_CHECK_OK: " + result.text());
+              }
+          }
+          JAVA
+          mvn -B -f "$WORK/pom.xml" -Dmaven.repo.local="$M2" compile exec:java
