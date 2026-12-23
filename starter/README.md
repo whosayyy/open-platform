@@ -17,7 +17,7 @@
         <dependency>
             <groupId>com.yin</groupId>
             <artifactId>open-platform-bom</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <version>0.1.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -34,6 +34,36 @@
 
 BOM 管理所有平台模块及 Spring Boot / Spring Cloud / Spring AI 等基线版本；平台模块自身不写版本。
 纯 Java 消费方可以使用 `com.yin:open-platform` +（可选）`com.yin:open-platform-quickstart`，由同一 BOM 管理版本。
+
+### 从 GitHub Packages 拉取
+
+`com.yin:*` 的发布制品托管在 GitHub Packages：`https://maven.pkg.github.com/whosayyy/open-platform`。
+GitHub Packages 即使对公开包也要求认证，消费方需要在 `~/.m2/settings.xml` 配置带 `read:packages` 权限的 PAT：
+
+~~~xml
+<settings>
+  <servers>
+    <server>
+      <id>github</id>
+      <username>YOUR_GITHUB_USERNAME</username>
+      <password>YOUR_GITHUB_TOKEN</password>
+    </server>
+  </servers>
+</settings>
+~~~
+
+并在消费方 `pom.xml` 声明仓库（`id` 必须与 `settings.xml` 中的 `server.id` 一致）：
+
+~~~xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/whosayyy/open-platform</url>
+  </repository>
+</repositories>
+~~~
+
+发布由 `v*` tag 触发 `.github/workflows/release.yml`：先跑全量验证，再发布到 GitHub Packages 并创建 GitHub Release。
 
 ## 2. 最小配置示例
 

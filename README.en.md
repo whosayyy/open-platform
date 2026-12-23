@@ -327,7 +327,7 @@ See [starter/README.md](starter/README.md) for the full configuration reference.
         <dependency>
             <groupId>com.yin</groupId>
             <artifactId>open-platform-bom</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <version>0.1.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -514,12 +514,12 @@ Dependency notes:
 <dependency>
     <groupId>com.yin</groupId>
     <artifactId>open-platform</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 <dependency>
     <groupId>com.yin</groupId>
     <artifactId>open-platform-quickstart</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 ```
 
@@ -528,7 +528,7 @@ Dependency notes:
 <dependency>
     <groupId>com.yin</groupId>
     <artifactId>open-platform-starter</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 ```
 

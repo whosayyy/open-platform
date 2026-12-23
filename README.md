@@ -386,7 +386,7 @@ Spring Boot 应用引入 `open-platform-starter` 即可；它聚合 platform / q
         <dependency>
             <groupId>com.yin</groupId>
             <artifactId>open-platform-bom</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <version>0.1.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -785,7 +785,7 @@ core
         <dependency>
             <groupId>com.yin</groupId>
             <artifactId>open-platform-bom</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <version>0.1.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>

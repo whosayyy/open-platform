@@ -19,7 +19,7 @@
     -->
     <groupId>com.yin</groupId>
     <artifactId>open-platform-parent</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>Open Platform (Parent)</name>
@@ -27,6 +27,21 @@
         Framework-neutral AI infrastructure: Agent Runtime, Execution Engine, AI Gateway,
         Memory, RAG, Skill, Prompt, Function, Document pipeline and Observability.
     </description>
+    <url>https://github.com/whosayyy/open-platform</url>
+
+    <scm>
+        <connection>scm:git:https://github.com/whosayyy/open-platform.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/whosayyy/open-platform.git</developerConnection>
+        <url>https://github.com/whosayyy/open-platform/tree/main</url>
+    </scm>
+
+    <distributionManagement>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/whosayyy/open-platform</url>
+        </repository>
+    </distributionManagement>
 
     <modules>
         <module>core</module>

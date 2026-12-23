@@ -6,7 +6,7 @@
 
     <groupId>com.yin.examples</groupId>
     <artifactId>open-platform-code-qa-example</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.1.0</version>
     <name>Open Platform — Code QA Consumer Example</name>
     <description>
         真实消费者示例：代码库问答助手。不依赖 Spring，不依赖任何业务模块，
@@ -23,7 +23,7 @@
         <dependency>
             <groupId>com.yin</groupId>
             <artifactId>open-platform</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <version>0.1.0</version>
         </dependency>
         <!--
             业务门面 Agent / Result 位于独立模块 open-platform-quickstart。
@@ -33,7 +33,7 @@
         <dependency>
             <groupId>com.yin</groupId>
             <artifactId>open-platform-quickstart</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <version>0.1.0</version>
         </dependency>
         <!--
             平台把 Jackson / Spring / Redis 等基础设施声明为 optional，不会传递给消费方。
